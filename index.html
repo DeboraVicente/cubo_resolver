@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resolver cubo mágico</title>
+<style>
+:root{--bg:#dfe6e4;--panel:#f5f8f6;--ink:#17211f;--mute:#53635f;--line:#bccac6;--accent:#0b5d57;--bad:#b3122a;--body:#141716}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:24px 16px 48px}
+h1{font-size:30px;line-height:1.1;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:0}
+.lead{color:var(--mute);max-width:62ch;margin-bottom:20px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
+.panel{background:var(--panel);border-radius:14px;padding:18px;min-width:0}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:11px 24px}
+:focus-visible{outline:3px solid #e08a00;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scene{height:330px;perspective:900px;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;overflow:hidden}
+.cube,.cubie{position:relative;transform-style:preserve-3d;width:0;height:0}
+.cubie{position:absolute}
+.pl{position:absolute;background:var(--body);backface-visibility:hidden}
+.pl i{position:absolute}
+.net{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:500px;margin:16px auto}
+.face{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:calc(9px/var(--n));position:relative;background:var(--body);padding:4px;border-radius:8px}
+.face::after{content:attr(data-l);position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:18px;color:#000c;pointer-events:none;z-index:1;text-shadow:0 0 3px #fff}
+.sizes{display:flex;gap:6px;margin-bottom:18px}
+.sizes button{font-weight:600;min-width:64px}
+.sizes button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.st{aspect-ratio:1;border:0;border-radius:calc(12px/var(--n));padding:0;min-width:0;font-size:12px;font-weight:700;color:#0009;position:relative}
+.st.bad::after{content:"";position:absolute;inset:0;border:3px dashed #000;outline:2px solid #fff;outline-offset:-5px;border-radius:4px}
+.pal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.pal button{padding:8px 2px;font-size:12px;display:grid;justify-items:center;gap:4px;min-width:0}
+.pal button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+.pal i{width:26px;height:26px;border-radius:6px;border:1px solid #0005}
+.pal small{color:var(--mute);font-variant-numeric:tabular-nums}
+.msg{margin-top:12px;min-height:1.45em;font-weight:500}
+.msg.err{color:var(--bad)}
+label{font-size:14px;color:var(--mute)}
+.manual{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0}
+.manual button{padding:7px 0;min-width:0}
+form{display:flex;gap:8px}
+form input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
+.now{display:flex;gap:18px;align-items:center;min-height:72px;margin-bottom:12px}
+.now b{font-size:52px;line-height:1;min-width:84px;text-align:center;color:var(--accent)}
+.moves{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.moves button{min-width:48px;font-weight:600}
+.moves .done{background:#dce8e4;color:var(--mute)}
+.moves .cur{background:var(--accent);color:#fff}
+#hold{color:var(--mute);margin-bottom:12px}
+.cols:has(#editor[hidden]) :is(.manual,#alg){display:none}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr);gap:12px}.scene{height:270px}.cube{scale:.8 .8 .8}}
+</style>
+</head>
+<body>
+<main>
+<h1>Resolver cubo mágico</h1>
+<p class="lead">Escolha o tamanho e uma cor, pinte os adesivos iguais aos do seu cubo e clique em Resolver. Você recebe a sequência passo a passo.</p>
+<div class="sizes" id="sizes" role="group" aria-label="Tamanho do cubo"></div>
+<div class="cols">
+  <section class="panel">
+    <div class="scene" id="scene" aria-label="Cubo em 3D"><div class="cube" id="cube"></div></div>
+    <div class="row" style="justify-content:center"><label>Arraste para girar a visão</label><button id="view">Visão inicial</button></div>
+    <div class="manual" id="manual"></div>
+    <form id="alg"><input id="algtxt" aria-label="Sequência de movimentos" placeholder="Ex.: R U R' U'"><button>Aplicar</button></form>
+  </section>
+  <section class="panel" id="editor">
+    <h2 id="holdTop"></h2>
+    <div class="pal" id="pal"></div>
+    <div class="net" id="net"></div>
+    <div class="row">
+      <button class="primary" id="solve">Resolver</button>
+      <button id="scr">Embaralhar</button><button id="clear">Limpar</button><button id="reset">Cubo montado</button>
+    </div>
+    <div style="margin-top:12px" id="centersRow"><label><input type="checkbox" id="centers"> Editar também o centro (cubo com cores em outra posição)</label></div>
+    <p class="msg" id="msg" role="status"></p>
+  </section>
+<section class="panel" id="sol" hidden>
+  <h2 id="solTitle"></h2>
+  <p id="hold"></p>
+  <div class="now"><b id="nowM"></b><span id="nowT" aria-live="polite"></span></div>
+  <div class="row">
+    <button id="first">Início</button><button id="prev">← Anterior</button><button class="primary" id="next">Próximo →</button><button id="play">Reproduzir</button>
+    <label class="row">Velocidade <input type="range" id="speed" min="150" max="1300" value="900"></label>
+  </div>
+  <div class="moves" id="moves"></div>
+  <button id="edit">Editar cores</button>
+</section>
+</div>
+</main>
+
+<script id="core">
+// Geometria, validação e solucionador de duas fases. Também roda dentro de um Worker.
+function cubeCore(){
+  const F='URFDLB', POS=[];
+  for(let f=0;f<6;f++)for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+    const p=[[c-1,1,r-1],[1,1-r,1-c],[c-1,1-r,1],[c-1,-1,1-r],[-1,1-r,c-1],[1-c,1-r,-1]][f];
+    const n=[[0,1,0],[1,0,0],[0,0,1],[0,-1,0],[-1,0,0],[0,0,-1]][f];
+    POS.push({p,n,f});
+  }
+  const ROT=[v=>[-v[2],v[1],v[0]],v=>[v[0],v[2],-v[1]],v=>[v[1],-v[0],v[2]],v=>[v[2],v[1],-v[0]],v=>[v[0],-v[2],v[1]],v=>[-v[1],v[0],v[2]]];
+  const inLayer=(p,f)=>[p[1]===1,p[0]===1,p[2]===1,p[1]===-1,p[0]===-1,p[2]===-1][f];
+  const key=(p,n)=>p.map(x=>x+0).join()+'|'+n.map(x=>x+0).join(), IDX={};
+  POS.forEach((s,i)=>IDX[key(s.p,s.n)]=i);
+  const FPERM=ROT.map((rot,f)=>{const a=[];POS.forEach((s,i)=>a[inLayer(s.p,f)?IDX[key(rot(s.p),rot(s.n))]:i]=i);return a});
+  const applyMove=(st,m)=>{for(let k=0;k<=m%3;k++){const p=FPERM[m/3|0];st=p.map(i=>st[i])}return st};
+  const NAMES=[];for(const f of F)NAMES.push(f,f+'2',f+"'");
+  const CF=[[8,9,20],[6,18,38],[0,36,47],[2,45,11],[29,26,15],[27,44,24],[33,53,42],[35,17,51]];
+  const EF=[[5,10],[7,19],[3,37],[1,46],[32,16],[28,25],[30,43],[34,52],[23,12],[21,41],[50,39],[48,14]];
+  const face=i=>i/9|0;
+  const SOLVED=Array.from({length:54},(_,i)=>face(i));
+  const CC=CF.map(a=>a.map(face)),EC=EF.map(a=>a.map(face));
+  function parity(p){let s=0;for(let i=0;i<p.length;i++)for(let j=0;j<i;j++)if(p[j]>p[i])s^=1;return s}
+  // st: 54 valores 0..5 (face a que a cor pertence)
+  function parse(st,cornersOnly){
+    const cp=[],co=[],ep=[],eo=[];
+    for(let i=0;i<8;i++){
+      const c=CF[i].map(x=>st[x]),o=c.findIndex(x=>x===0||x===3);
+      const j=o<0?-1:CC.findIndex(k=>k[0]===c[o]&&k[1]===c[(o+1)%3]&&k[2]===c[(o+2)%3]);
+      if(j<0)return{err:'Este canto não existe no cubo. Confira as três cores marcadas.',bad:CF[i]};
+      const q=cp.indexOf(j);if(q>=0)return{err:'Há dois cantos iguais. Confira os adesivos marcados.',bad:CF[i].concat(CF[q])};
+      cp.push(j);co.push(o);
+    }
+    if(cornersOnly)return co.reduce((a,b)=>a+b)%3?{err:'Um canto está torcido: esse estado é impossível. Confira as cores dos cantos (ou o cubo foi remontado errado).'}:{cube:{cp,co}};
+    for(let i=0;i<12;i++){
+      const a=st[EF[i][0]],b=st[EF[i][1]];
+      let j=EC.findIndex(k=>k[0]===a&&k[1]===b),o=0;
+      if(j<0){j=EC.findIndex(k=>k[0]===b&&k[1]===a);o=1}
+      if(j<0)return{err:'Este meio não existe no cubo. Confira as duas cores marcadas.',bad:EF[i]};
+      const q=ep.indexOf(j);if(q>=0)return{err:'Há dois meios iguais. Confira os adesivos marcados.',bad:EF[i].concat(EF[q])};
+      ep.push(j);eo.push(o);
+    }
+    if(co.reduce((a,b)=>a+b)%3)return{err:'Um canto está torcido: esse estado é impossível. Confira as cores dos cantos (ou o cubo foi remontado errado).'};
+    if(eo.reduce((a,b)=>a+b)%2)return{err:'Um meio está virado: esse estado é impossível. Confira as cores dos meios (ou o cubo foi remontado errado).'};
+    if(parity(cp)!==parity(ep))return{err:'Duas peças estão trocadas entre si: esse estado é impossível. Confira as cores (ou o cubo foi remontado errado).'};
+    return{cube:{cp,co,ep,eo}};
+  }
+  const mul=(a,b)=>({cp:b.cp.map(x=>a.cp[x]),co:b.cp.map((x,i)=>(a.co[x]+b.co[i])%3),ep:b.ep.map(x=>a.ep[x]),eo:b.ep.map((x,i)=>a.eo[x]^b.eo[i])});
+  const MC=NAMES.map((_,m)=>parse(applyMove(SOLVED,m)).cube);
+  const ID=parse(SOLVED).cube;
+
+  let T=null;
+  const M2=[0,1,2,9,10,11,4,7,13,16];
+  function rank(p){let r=0;const n=p.length;for(let i=0;i<n;i++){let c=0;for(let j=i+1;j<n;j++)if(p[j]<p[i])c++;r=r*(n-i)+c}return r}
+  function unrank(r,n){const d=[];for(let i=1;i<=n;i++){d[n-i]=r%i;r=r/i|0}const pool=[...Array(n).keys()];return d.map(k=>pool.splice(k,1)[0])}
+  const twistOf=c=>{let t=0;for(let i=0;i<7;i++)t=t*3+c.co[i];return t};
+  const flipOf=c=>{let t=0;for(let i=0;i<11;i++)t=t*2+c.eo[i];return t};
+  const maskOf=c=>{let m=0;for(let i=0;i<12;i++)if(c.ep[i]>=8)m|=1<<i;return m};
+  function build(){
+    const masks=[],mi=new Int16Array(4096);
+    for(let m=0;m<4096;m++){let b=0;for(let i=0;i<12;i++)b+=m>>i&1;if(b===4){mi[m]=masks.length;masks.push(m)}}
+    const tab=(n,moves,make,coord)=>{const t=new Uint16Array(n*moves.length);for(let i=0;i<n;i++){const c=make(i);moves.forEach((m,k)=>t[i*moves.length+k]=coord(mul(c,MC[m])))}return t};
+    const all=[...Array(18).keys()];
+    const tw=tab(2187,all,i=>{const co=[];let s=0;for(let k=6;k>=0;k--){co[k]=i%3;s+=co[k];i=i/3|0}co[7]=(30-s)%3;return{...ID,co}},twistOf);
+    const fl=tab(2048,all,i=>{const eo=[];let s=0;for(let k=10;k>=0;k--){eo[k]=i&1;s^=eo[k];i>>=1}eo[11]=s;return{...ID,eo}},flipOf);
+    const sl=tab(495,all,i=>{let a=8,b=0;return{...ID,ep:[...Array(12).keys()].map(k=>masks[i]>>k&1?a++:b++)}},c=>mi[maskOf(c)]);
+    const cp=tab(40320,M2,i=>({...ID,cp:unrank(i,8)}),c=>rank(c.cp));
+    const ep=tab(40320,M2,i=>({...ID,ep:unrank(i,8).concat([8,9,10,11])}),c=>rank(c.ep.slice(0,8)));
+    const sp=tab(24,M2,i=>({...ID,ep:[0,1,2,3,4,5,6,7].concat(unrank(i,4).map(x=>x+8))}),c=>rank(c.ep.slice(8).map(x=>x-8)));
+    const prune=(ta,na,tb,nb,nm,b0)=>{
+      const d=new Int8Array(na*nb).fill(-1),q=new Int32Array(na*nb);let h=0,e=1;q[0]=b0;d[b0]=0;
+      while(h<e){const s=q[h++],a=s/nb|0,b=s%nb;for(let m=0;m<nm;m++){const t=ta[a*nm+m]*nb+tb[b*nm+m];if(d[t]<0){d[t]=d[s]+1;q[e++]=t}}}
+      return d};
+    const s0=mi[0xF00];
+    T={tw,fl,sl,cp,ep,sp,mi,s0,pt:prune(tw,2187,sl,495,18,s0),pf:prune(fl,2048,sl,495,18,s0),pc:prune(cp,40320,sp,24,10,0),pe:prune(ep,40320,sp,24,10,0)};
+  }
+  function solve(st,ms=1200){
+    const r=parse(st);if(r.err)return r;
+    if(st.every((x,i)=>x===SOLVED[i]))return{moves:[]};
+    if(!T)build();
+    const end=Date.now()+ms,start=r.cube,path=[];let best=null,nodes=0;
+    const skip=(f,last)=>f===last||f===last-3;
+    const tick=()=>{if((++nodes&4095)===0&&best&&Date.now()>end)throw 'tempo'};
+    function p2(c,e,s,d,last){
+      tick();
+      if(d===0)return c===0&&e===0&&s===0;
+      for(let k=0;k<10;k++){
+        const m=M2[k],f=m/3|0;if(skip(f,last))continue;
+        const a=T.cp[c*10+k],b=T.ep[e*10+k],t=T.sp[s*10+k];
+        if(T.pc[a*24+t]>=d||T.pe[b*24+t]>=d)continue;
+        path.push(m);if(p2(a,b,t,d-1,f))return true;path.pop();
+      }
+      return false;
+    }
+    function p1(t,f,s,d,last){
+      tick();
+      if(d===0){
+        let c=start;for(const m of path)c=mul(c,MC[m]);
+        const a=rank(c.cp),b=rank(c.ep.slice(0,8)),q=rank(c.ep.slice(8).map(x=>x-8)),n=path.length;
+        for(let k=Math.max(T.pc[a*24+q],T.pe[b*24+q]);k<=Math.min(10,(best?best.length:99)-1-n);k++)
+          if(p2(a,b,q,k,last)){best=path.slice();path.length=n;break}
+        return;
+      }
+      for(let m=0;m<18;m++){
+        const g=m/3|0;if(skip(g,last))continue;
+        const a=T.tw[t*18+m],b=T.fl[f*18+m],c=T.sl[s*18+m];
+        if(T.pt[a*495+c]>=d||T.pf[b*495+c]>=d)continue;
+        path.push(m);p1(a,b,c,d-1,g);path.pop();
+      }
+    }
+    const t=twistOf(start),f=flipOf(start),s=T.mi[maskOf(start)];
+    const h=Math.max(T.pt[t*495+s],T.pf[f*495+s]);
+    try{for(let d=h;d<(best?best.length:30);d++)p1(t,f,s,d,-9)}catch(e){if(e!=='tempo')throw e}
+    return{moves:best};
+  }
+  return{CF,ID,MC,mul,parse,solve};
+}
+// Cubo N×N (2 a 5). K = núcleo 3×3. Movimento = camada*18 + face*3 + giro; camada: 0 externa, 1 interna, 2 as duas juntas (w).
+function puzzle(N,K){
+  const NN=N*N,M=N-1,POS=[],NAMES=[],PERM=[];
+  for(let f=0;f<6;f++)for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    const a=2*c-M,b=2*r-M;
+    POS.push({f,n:[[0,1,0],[1,0,0],[0,0,1],[0,-1,0],[-1,0,0],[0,0,-1]][f],
+      p:[[a,M,b],[M,-b,-a],[a,-b,M],[a,-M,-b],[-M,-b,a],[-a,-b,-M]][f]});
+  }
+  const ROT=[v=>[-v[2],v[1],v[0]],v=>[v[0],v[2],-v[1]],v=>[v[1],-v[0],v[2]],v=>[v[2],v[1],-v[0]],v=>[v[0],-v[2],v[1]],v=>[-v[1],v[0],v[2]]];
+  const height=(p,f)=>p[[1,0,2][f%3]]*(f<3?1:-1);
+  const layerHas=(p,m)=>{const h=height(p,(m/3|0)%6),d=m/18|0;return d!==1&&h===M||d>0&&h===M-2};
+  const key=(p,n)=>p.map(x=>x+0).join()+'|'+n.map(x=>x+0).join(),IDX={};
+  POS.forEach((s,i)=>IDX[key(s.p,s.n)]=i);
+  for(let m=0;m<(N<4?18:54);m++){
+    const f=(m/3|0)%6,d=m/18|0;NAMES.push((d===1?'2':'')+'URFDLB'[f]+(d===2?'w':'')+['','2',"'"][m%3]);
+    const q=[];POS.forEach((s,i)=>{let p=s.p,n=s.n;if(layerHas(p,m))for(let k=0;k<=m%3;k++){p=ROT[f](p);n=ROT[f](n)}q[IDX[key(p,n)]]=i});
+    PERM.push(q);
+  }
+  const applyMove=(st,m)=>PERM[m].map(i=>st[i]);
+  const SOLVED=POS.map(s=>s.f);
+  const at=(f,r,c)=>f*NN+r*N+c;
+  const mid=N>>1,g=x=>x===0?0:x===2?M:N%2?mid:Math.min(1,M);
+  const EMB=[];for(let f=0;f<6;f++)for(let r=0;r<3;r++)for(let c=0;c<3;c++)EMB.push(at(f,g(r),g(c)));
+  // pontas das arestas (asas) e meios
+  const other=i=>POS.findIndex((s,j)=>j!==i&&s.p.join()===POS[i].p.join());
+  let W=[],OT=[],PART=[],ADJ=[],MID=[];
+  if(N>3){
+    const seen=new Set([at(0,0,1)]);W=[...seen];
+    for(let k=0;k<W.length;k++)for(const q of PERM){const j=q.indexOf(W[k]);if(!seen.has(j)){seen.add(j);W.push(j)}}
+    OT=W.map(other);
+    if(N===5)for(let i=0;i<150;i++){const p=POS[i].p;if(p.filter(x=>x===0).length===1&&p.filter(x=>Math.abs(x)===M).length===2)MID.push(i)}
+    PART=W.map(i=>{const p=POS[i].p.map(x=>Math.abs(x)===M?x:-x).join();return W.findIndex(j=>POS[j].p.join()===p)});
+    ADJ=W.map(i=>{const p=POS[i].p.map(x=>Math.abs(x)===M?x:0).join();return MID.findIndex(j=>POS[j].p.join()===p&&POS[j].f===POS[i].f)});
+  }
+  const MOT=MID.map(other);
+  const ids=(st,A,Z)=>A.map((w,i)=>A.findIndex((v,j)=>POS[v].f===st[w]&&POS[Z[j]].f===st[Z[i]]));
+  const embed=st=>EMB.map(i=>st[i]);
+  // Recebe cores, devolve o estado em faces (ou erro)
+  function validate(st){
+    const bk=r=>({err:r.err,bad:(r.bad||[]).map(i=>EMB[i])});
+    let map;
+    if(N%2){
+      const ctr=[0,1,2,3,4,5].map(f=>at(f,mid,mid)),cs=ctr.map(i=>st[i]);
+      if(new Set(cs).size<6)return{err:'Cada centro precisa ter uma cor diferente.',bad:ctr.filter((x,i)=>cs.indexOf(cs[i])!==cs.lastIndexOf(cs[i]))};
+      map=st.map(c=>cs.indexOf(c));
+      const r=K.parse(embed(map));
+      // no 5×5 a comparação usa só cantos e meios, por isso vale a mesma regra do 3×3
+      if(r.err)return bk(r);
+    }else{
+      // sem centro fixo: a orientação vem do canto DBL, e as cores opostas são as que nunca dividem um canto
+      const e=embed(st),meet=Array.from({length:6},()=>new Set());
+      for(const c of K.CF)for(const a of c)for(const b of c)if(a!==b)meet[e[a]].add(e[b]);
+      const opp=meet.map((s,i)=>{const o=[0,1,2,3,4,5].filter(x=>x!==i&&!s.has(x));return o.length===1?o[0]:-1});
+      const [d,b,l]=K.CF[6].map(i=>e[i]),cs=[opp[d],opp[l],opp[b],d,l,b];
+      let r={err:1};
+      if(new Set(cs).size===6&&!cs.includes(-1)){map=st.map(c=>cs.indexOf(c));r=K.parse(embed(map),true)}
+      if(r.err){const w=K.parse(e,true);return w.err?bk(w):r.err===1?{err:'As cores dos cantos não combinam entre si.'}:bk(r)}
+    }
+    if(N>3){
+      const w=ids(map,W,OT);
+      for(let i=0;i<24;i++){
+        if(w[i]<0)return{err:'Esta peça de aresta não existe no cubo nessa posição. Confira as duas cores marcadas.',bad:[W[i],OT[i]]};
+        const j=w.indexOf(w[i]);if(j<i)return{err:'Há duas peças de aresta iguais. Confira os adesivos marcados.',bad:[W[i],OT[i],W[j],OT[j]]};
+      }
+    }
+    return{map};
+  }
+  // ---------- 2×2: tabela completa de distâncias
+  let T2=null;
+  const rank=p=>{let r=0;for(let i=0;i<p.length;i++){let c=0;for(let j=i+1;j<p.length;j++)if(p[j]<p[i])c++;r=r*(p.length-i)+c}return r};
+  const unrank=(r,n)=>{const d=[];for(let i=1;i<=n;i++){d[n-i]=r%i;r=r/i|0}const pool=[...Array(n).keys()];return d.map(k=>pool.splice(k,1)[0])};
+  const P7=[0,1,2,3,4,5,7];
+  const pc=c=>rank(P7.map(i=>c.cp[i])),tc=c=>{let t=0;for(let i=0;i<6;i++)t=t*3+c.co[i];return t};
+  function solve2(map){
+    if(!T2){
+      const pt=new Uint16Array(45360),tt=new Uint16Array(6561);
+      for(let i=0;i<5040;i++){const u=unrank(i,7),cp=[];P7.forEach((x,k)=>cp[x]=P7[u[k]]);cp[6]=6;for(let m=0;m<9;m++)pt[i*9+m]=pc(K.mul({...K.ID,cp},K.MC[m]))}
+      for(let i=0;i<729;i++){const co=[];let s=0,x=i;for(let k=5;k>=0;k--){co[k]=x%3;s+=x%3;x=x/3|0}co[6]=0;co[7]=(30-s)%3;for(let m=0;m<9;m++)tt[i*9+m]=tc(K.mul({...K.ID,co},K.MC[m]))}
+      const d=new Int8Array(3674160).fill(-1),q=new Int32Array(3674160);let h=0,e=1;d[0]=0;
+      while(h<e){const s=q[h++],a=s/729|0,b=s%729;for(let m=0;m<9;m++){const t=pt[a*9+m]*729+tt[b*9+m];if(d[t]<0){d[t]=d[s]+1;q[e++]=t}}}
+      T2={pt,tt,d};
+    }
+    const c=K.parse(embed(map),true).cube,out=[];let a=pc(c),b=tc(c);
+    while(T2.d[a*729+b])for(let m=0;m<9;m++){const x=T2.pt[a*9+m],y=T2.tt[b*9+m];if(T2.d[x*729+y]<T2.d[a*729+b]){out.push(m);a=x;b=y;break}}
+    return out;
+  }
+  // ---------- 4×4 e 5×5: centros em 3 etapas, arestas, depois 3×3
+  let B=null;
+  const face=m=>(m/3|0)%6,isW=m=>m>=36,half=m=>m%3===1,inv=m=>m-m%3+2-m%3;
+  function buildBig(){
+    const all=[...Array(54).keys()].filter(m=>m<18||m>=36);
+    const mv=[all,all.filter(m=>!isW(m)||half(m)||face(m)%3===0),all.filter(m=>!isW(m)||half(m))];
+    const orbs=[[[1,1],[1,M-1],[M-1,1],[M-1,M-1]]];if(N===5)orbs.push([[1,2],[2,1],[2,3],[3,2]]);
+    const O=orbs.map(o=>{
+      const pos=[];for(let f=0;f<6;f++)for(const[r,c]of o)pos.push(at(f,r,c));
+      const bits=[];
+      for(const m of all){const t=[new Int32Array(256),new Int32Array(256),new Int32Array(256)];
+        pos.forEach((x,i)=>{const j=pos.indexOf(PERM[m][x]);for(let v=0;v<256;v++)if(v>>(j&7)&1)t[j>>3][v]|=1<<i});bits[m]=t}
+      const go=(s,m)=>{const t=bits[m];return t[0][s&255]|t[1][s>>8&255]|t[2][s>>16]};
+      const mask=(st,fs)=>{let x=0;pos.forEach((p,i)=>{if(fs.includes(st[p]))x|=1<<i});return x};
+      const goal=[[0,3],[2,5],[0,1,2]].map(fs=>mask(SOLVED,fs));
+      const d1=new Int8Array(1<<24).fill(-1),q=[goal[0]];d1[goal[0]]=0;
+      for(let h=0;h<q.length;h++){const s=q[h];for(const m of mv[0]){const t=go(s,m);if(d1[t]<0){d1[t]=d1[s]+1;q.push(t)}}}
+      const bfs=(g0,moves,par)=>{const d=new Map([[g0,0]]),q=[g0];for(let h=0;h<q.length;h++){const s=q[h],v=d.get(s)+1,p=s>>24;
+        for(const m of moves){const t=go(s&0xFFFFFF,m)|(par&&isW(m)&&!half(m)?p^1:p)<<24;if(!d.has(t)){d.set(t,v);q.push(t)}}}return d};
+      const d2=bfs(goal[1],mv[1],true),d3=bfs(goal[2],mv[2],false);
+      return{go,mask,dist:[s=>d1[s],(s,p)=>d2.get(s|p<<24),s=>d3.get(s)],size:[q.length,d2.size,d3.size]};
+    });
+    // macros de arestas que preservam os centros
+    const ctr=[];for(let i=0;i<6*NN;i++){const r=i%NN/N|0,c=i%N;if(r>0&&r<M&&c>0&&c<M)ctr.push(i)}
+    const L=W.concat(MID),LI={};L.forEach((x,i)=>LI[x]=i);
+    const eff=seq=>{let st=POS.map((_,i)=>i);for(const m of seq)st=applyMove(st,m);return st};
+    const macros=[],seen=new Set(),pures=[];
+    const add=(seq,pure)=>{const e=eff(seq);if(ctr.some(i=>SOLVED[e[i]]!==SOLVED[i]))return;
+      const p=L.map(x=>LI[e[x]]),k=p.join();if(seen.has(k))return;seen.add(k);const o={seq,p};macros.push(o);if(pure)pures.push(o)};
+    for(const pure of [false,true])for(let x=0;x<18;x++)for(let y=0;y<18;y++){
+      if(face(x)%3===face(y)%3)continue;
+      const A=[x,y,inv(x)],Ai=[x,inv(y),inv(x)];
+      for(let k=0;k<18;k++){const s=k+(pure?18:36);if(face(s)%3!==face(x)%3)add(pure?[s,...A,inv(s),...Ai]:[s,...A,inv(s)],pure)}
+    }
+    // ciclos de 3 pontas conjugados por camada interna: alcançam duas pontas da mesma aresta
+    const outer=[];for(let m=0;m<18;m++){const e=eff([m]);outer.push({seq:[m],p:L.map(x=>LI[e[x]])})}
+    const pm=[];for(let m=0;m<54;m++){const e=eff([m]);pm[m]=L.map(x=>LI[e[x]])}
+    const cyc=o=>o.p.map((x,i)=>x!==i?i:-1).filter(i=>i>=0);
+    const conj=(list,xs)=>{const out=[];for(const b of list)for(const x of xs){const q=pm[inv(x)],t=pm[x].map((_,i)=>0);
+      for(let i=0;i<t.length;i++)t[i]=pm[x][b.p[q[i]]];out.push({seq:[x,...b.seq,inv(x)],p:t})}return out};
+    const uniq=l=>{const k=new Set();return l.filter(o=>{const s=o.p.join();return !k.has(s)&&k.add(s)})};
+    const centerFix=o=>{const e=eff(o.seq);return ctr.every(i=>e[i]===i)};
+    const base=pures.filter(o=>cyc(o).length===3&&centerFix(o));
+    const l1=uniq([...base,...conj(base,[...Array(18).keys()])]),sl=[...Array(18).keys()].map(x=>x+36);
+    const same=uniq([...conj(base,sl),...conj(l1,sl)]).filter(o=>{const c=cyc(o);return c.length===3&&c.some(i=>c.includes(PART[i]))});
+    const exch=base.concat(same);
+    B={exch,mv,O,macros,pures,outer};
+  }
+  function simplify(seq){
+    const out=[];let run=[];
+    const flush=()=>{
+      if(run.length)for(const F of [face(run[0])%3,face(run[0])%3+3]){
+        let o=0,i=0;for(const m of run)if(face(m)===F){const d=m/18|0,k=m%3+1;if(d!==1)o+=k;if(d>0)i+=k}
+        o%=4;i%=4;
+        if(i&&o){out.push(36+F*3+i-1);o=(o-i+4)%4;i=0}
+        if(i)out.push(18+F*3+i-1);if(o)out.push(F*3+o-1);
+      }
+      run=[]};
+    for(const m of seq){if(run.length&&face(run[0])%3!==face(m)%3)flush();run.push(m)}
+    flush();
+    return out.length<seq.length?simplify(out):out;
+  }
+  function centers(st,stage,width){
+    if(!width){if(N===4)return centers(st,stage,100);try{return centers(st,stage,400)}catch(e){return centers(st,stage,3000)}}
+    if(N===5&&stage===2)return centers5(st);
+    const O=B.O,fs=[[0,3],[2,5],[0,1,2]][stage];
+    let par=0;
+    if(stage===1){const w=ids(st,W,OT);for(let i=0;i<24;i++)for(let j=0;j<i;j++)if(w[j]>w[i])par^=1}
+    const val=(s,p)=>{let mx=0,sum=0;for(let i=0;i<s.length;i++){const d=O[i].dist[stage](s[i],p);if(d===undefined||d<0)return 1e9;sum+=d;if(d>mx)mx=d}return mx+sum};
+    const s0=O.map(o=>o.mask(st,fs));
+    let beam=[{s:s0,p:par,m:-1,up:null,v:val(s0,par)}];
+    const seen=new Set();
+    for(let depth=0;depth<40;depth++){
+      const e=beam.find(b=>b.v===0);
+      if(e){const out=[];for(let x=e;x.up;x=x.up)out.push(x.m);return out.reverse()}
+      const next=[];
+      for(const b of beam)for(const m of B.mv[stage]){
+        const s=b.s.map((x,i)=>O[i].go(x,m)),p=stage===1&&isW(m)&&!half(m)?b.p^1:b.p;
+        const k=(s[0]+(s[1]||0)*16777216)*2+p;if(seen.has(k))continue;seen.add(k);
+        const v=val(s,p);if(v<1e9)next.push({s,p,m,up:b,v});
+      }
+      next.sort((a,b)=>a.v-b.v);beam=next.slice(0,width);
+    }
+    throw Error('centros '+stage);
+  }
+  // etapa final dos centros do 5×5: 6 coordenadas de 70 estados (3 eixos × 2 tipos de centro), guiadas por tabelas de trios
+  let T5=null;
+  function centers5(st){
+    const O=B.O,ms=B.mv[2];
+    if(!T5){
+      const co=[];
+      for(const o of O)for(const f of [0,1,2]){
+        const g=o.mask(SOLVED,[f]),id=new Map([[g,0]]),q=[g],t=[];
+        for(let h=0;h<q.length;h++)for(const m of ms){const n=o.go(q[h],m);if(!id.has(n)){id.set(n,q.length);q.push(n)}t.push(id.get(n))}
+        co.push({o,f,id,t});
+      }
+      const tr=[];
+      for(let a=0;a<6;a++)for(let b=0;b<a;b++)for(let c=0;c<b;c++){
+        const d=new Int8Array(343000).fill(-1),q=new Int32Array(343000),A=co[a].t,Bt=co[b].t,D=co[c].t;let h=0,e=1;d[0]=0;
+        while(h<e){const s=q[h++],x=(s/4900|0)*24,y=(s/70|0)%70*24,z=s%70*24;
+          for(let m=0;m<24;m++){const n=A[x+m]*4900+Bt[y+m]*70+D[z+m];if(d[n]<0){d[n]=d[s]+1;q[e++]=n}}}
+        tr.push({a,b,c,d});
+      }
+      T5={co,tr};
+    }
+    const {co,tr}=T5;
+    const val=s=>{let v=0;for(const t of tr)v+=t.d[s[t.a]*4900+s[t.b]*70+s[t.c]];return v};
+    const s0=co.map(c=>c.id.get(c.o.mask(st,[c.f])));
+    let beam=[{s:s0,v:val(s0),m:-1,up:null}];const seen=new Set();
+    for(let depth=0;depth<45;depth++){
+      const e=beam.find(b=>b.v===0);
+      if(e){const out=[];for(let x=e;x.up;x=x.up)out.push(x.m);return out.reverse()}
+      const next=[];
+      for(const b of beam)for(let m=0;m<24;m++){
+        const s=b.s.map((x,i)=>co[i].t[x*24+m]);let k=0;for(const x of s)k=k*70+x;
+        if(seen.has(k))continue;seen.add(k);next.push({s,v:val(s),m:ms[m],up:b});
+      }
+      next.sort((a,b)=>a.v-b.v);beam=next.slice(0,2000);
+    }
+    throw Error('centros');
+  }
+  function edges(st){
+    const ap=(s,p)=>p.map(i=>s[i]),ad=ADJ.map(x=>x+24),idp=W.concat(MID).map((_,i)=>i);
+    const score=N===4?(s,p)=>{let k=0;for(let i=0;i<24;i++)if(i<PART[i]&&s[p[PART[i]]]===PART[s[p[i]]])k++;return k}
+      :(s,p)=>{let k=0;for(let i=0;i<24;i++)if(s[p[ad[i]]]===ADJ[s[p[i]]])k++;return k};
+    const full=N===4?12:24,per=N===4?4.5:3;
+    const s0=ids(st,W,OT).concat(ids(st,MID,MOT));
+    let beam=[{s:s0,c:0,k:score(s0,idp),up:null,seq:[]}],best=null;
+    if(beam[0].k===full)return[];
+    const expand=(b,setups,macros,r)=>{
+      for(const u of setups){const s=u.p?ap(b.s,u.p):b.s;
+        for(const m of macros){const k=score(s,m.p);if(k>b.k){const c=b.c+u.seq.length+m.seq.length;r.push({b,u,m,s,k,c,v:c+(full-k)*per})}}}};
+    const one=[{seq:[],p:null},...B.outer];
+    for(let it=0;it<40&&beam.length;it++){
+      const r=[];for(const b of beam)expand(b,one,B.macros,r);
+      if(!r.length&&!best){
+        const two=[];for(const a of B.outer)for(const b of B.outer)if(face(a.seq[0])!==face(b.seq[0]))two.push({seq:[...a.seq,...b.seq],p:ap(a.p,b.p)});
+        for(const b of beam.slice(0,3)){expand(b,two,B.pures,r);if(r.length)break}
+        // últimos pares: ciclos de 3 com duas pontas na mesma aresta
+        if(!r.length)for(const b of beam.slice(0,3)){expand(b,one,B.exch,r);if(!r.length)expand(b,two,B.exch,r);if(r.length)break}
+      }
+      r.sort((a,b)=>a.v-b.v);
+      const keep=[],seen=new Set();
+      for(const x of r){
+        if(keep.length>=(N===4?12:8))break;
+        if(best&&x.c>=best.c)continue;
+        const s=ap(x.s,x.m.p),kk=s.join();if(seen.has(kk))continue;seen.add(kk);
+        const node={s,c:x.c,k:x.k,up:x.b,seq:[...x.u.seq,...x.m.seq]};
+        if(x.k===full)best=node;else keep.push(node);
+      }
+      beam=keep;
+    }
+    if(!best)throw Error('arestas');
+    let out=[];for(let x=best;x;x=x.up)out=x.seq.concat(out);return out;
+  }
+  function solveBig(map){
+    if(!B)buildBig();
+    let st=map;const out=[];
+    const run=seq=>{for(const m of seq){st=applyMove(st,m);out.push(m)}};
+    for(let k=0;k<3;k++)run(centers(st,k));
+    run(edges(st));
+    if(N===4&&K.parse(embed(st)).err)run([22,1,22,37,22,19]); // paridade: 2R2 U2 2R2 Uw2 2R2 2U2
+    const r=K.solve(embed(st),900);if(r.err)throw Error(r.err);
+    run(r.moves);
+    return simplify(out);
+  }
+  function solve(map){
+    let moves;
+    try{moves=N===2?solve2(map):N===3?K.solve(map).moves:solveBig(map)}catch(e){return{err:'Não consegui resolver este estado ('+e.message+').'}}
+    let s=map;for(const m of moves)s=applyMove(s,m);
+    if(s.some((x,i)=>x!==SOLVED[i]))return{err:'Não consegui resolver este estado.'};
+    return{moves};
+  }
+  return{N,NN,M,POS,NAMES,SOLVED,layerHas,applyMove,validate,solve,at,mid,info:()=>B&&{sizes:B.O.map(o=>o.size),mac:B.macros.length,pure:B.pures.length,w:W.length,mid:MID.length}};
+}
+</script>
+<script>
+const K=cubeCore(),$=id=>document.getElementById(id);
+const COLORS=[['Branco','#f7f7f2'],['Vermelho','#d0202e'],['Verde','#16a34f'],['Amarelo','#ffd60a'],['Laranja','#ff7a12'],['Azul','#1a5fd0']];
+const EMPTY=6,GRAY='#6d7775',hex=c=>c===EMPTY?GRAY:COLORS[c][1],cname=c=>c===EMPTY?'sem cor':COLORS[c][0].toLowerCase();
+const FACES=['superior','direita','frontal','inferior','esquerda','traseira'];
+const PT=['rotateX(90deg)','rotateY(90deg)','','rotateX(-90deg)','rotateY(-90deg)','rotateY(180deg)'];
+let C,N=3,state,frame,sel=0,bad=[],sol=null,pos=0,busy=false,playing=false,solving=false,reqId=0,stickers=[],tiles=[],cubies=[];
+const fixed=i=>N%2===1&&i===C.at(i/C.NN|0,C.mid,C.mid);
+const save=()=>{try{localStorage.setItem('cubo-tamanho',N);localStorage.setItem('cubo-estado-'+N,JSON.stringify(state))}catch(e){}};
+
+// paleta
+[...COLORS,['Apagar',GRAY]].forEach(([n,h],i)=>{
+  const b=document.createElement('button');b.innerHTML=`<i style="background:${h}"></i><span>${n}</span><small></small>`;
+  b.title='Tecla '+(i+1);b.onclick=()=>{sel=i;paint()};$('pal').append(b)});
+[2,3,4,5].forEach(n=>{const b=document.createElement('button');b.textContent=n+'×'+n;b.onclick=()=>setSize(n);$('sizes').append(b)});
+
+function setSize(n){
+  if(busy)return;dropSolution();N=n;C=puzzle(N,K);
+  state=C.SOLVED.slice();
+  try{const s=JSON.parse(localStorage.getItem('cubo-estado-'+N)||(N===3?localStorage.getItem('cubo-estado'):'null'));
+    if(Array.isArray(s)&&s.length===6*C.NN&&s.every(x=>Number.isInteger(x)&&x>=0&&x<=6))state=s}catch(e){}
+  [...$('sizes').children].forEach((b,i)=>b.setAttribute('aria-pressed',i+2===N));
+  $('centersRow').hidden=N%2===0;
+  // planificação
+  stickers=[];$('net').replaceChildren();$('net').style.setProperty('--n',N);
+  [[1,2],[2,3],[2,2],[3,2],[2,1],[2,4]].forEach(([r,c],f)=>{
+    const d=document.createElement('div');d.className='face';d.style.gridArea=`${r}/${c}`;d.dataset.l='URFDLB'[f];
+    for(let k=0;k<C.NN;k++){const b=document.createElement('button');b.className='st';const i=f*C.NN+k;
+      b.onpointerdown=e=>{if(e.button===0){try{b.releasePointerCapture(e.pointerId)}catch(x){}setSticker(i)}};
+      b.onpointerenter=e=>{if(e.buttons===1&&e.pointerType==='mouse'&&!fixed(i))setSticker(i)};
+      b.onclick=e=>{if(e.detail===0)setSticker(i)};stickers.push(b);d.append(b)}
+    $('net').append(d)});
+  // cubo 3D
+  const U=186/N,M=N-1;cubies=[];tiles=[];$('cube').replaceChildren();
+  for(let x=-M;x<=M;x+=2)for(let y=-M;y<=M;y+=2)for(let z=-M;z<=M;z+=2){
+    if(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))<M)continue;
+    const el=document.createElement('div');el.className='cubie';
+    const base=`translate3d(${x*U/2}px,${-y*U/2}px,${z*U/2}px)`;el.style.transform=base;
+    for(let f=0;f<6;f++){const p=document.createElement('div');p.className='pl';
+      p.style.cssText=`width:${U-2}px;height:${U-2}px;left:${1-U/2}px;top:${1-U/2}px;transform:${PT[f]} translateZ(${U/2-1}px);border-radius:${U/9}px`;
+      const i=C.POS.findIndex(s=>s.f===f&&s.p[0]===x&&s.p[1]===y&&s.p[2]===z);
+      if(i>=0){const t=document.createElement('i');t.style.inset=U/16+'px';t.style.borderRadius=U/9+'px';p.append(t);p.dataset.i=i;tiles[i]=t}el.append(p)}
+    $('cube').append(el);cubies.push({el,p:[x,y,z],base})}
+  // giros manuais
+  $('manual').replaceChildren();
+  for(const d of N>3?[0,2]:[0])for(const k of [0,2])for(let f=0;f<6;f++){const m=d*18+f*3+k,b=document.createElement('button');b.textContent=C.NAMES[m];
+    b.title=(d?'Girar duas camadas da face ':'Girar face ')+FACES[f];b.onclick=()=>manual([m]);$('manual').append(b)}
+  $('algtxt').placeholder=N>3?"Ex.: Rw U R' 2R2":"Ex.: R U R' U'";
+  paint()}
+
+let rx=-28,ry=-35;
+const orient=()=>$('cube').style.transform=`rotateX(${rx}deg) rotateY(${ry}deg)`;orient();
+let drag=null;
+$('scene').onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,rx,ry,moved:false,t:e.target.closest('[data-i]')};$('scene').setPointerCapture(e.pointerId)};
+$('scene').onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5)drag.moved=true;
+  if(drag.moved){ry=drag.ry+dx*.5;rx=Math.max(-89,Math.min(89,drag.rx-dy*.5));orient()}};
+$('scene').onpointerup=()=>{if(drag&&!drag.moved&&drag.t)setSticker(+drag.t.dataset.i);drag=null};
+$('scene').onpointercancel=()=>drag=null;
+$('view').onclick=()=>{rx=-28;ry=-35;orient()};
+
+function setSticker(i){
+  if(busy)return;
+  if(fixed(i)){if(!$('centers').checked){say('O centro fica fixo. Para mudá-lo, marque "Editar também os centros".');return}if(sel===EMPTY)return}
+  if(state[i]===sel)return;
+  state=state.slice();state[i]=sel;dropSolution();paint()}
+function say(t,err){$('msg').textContent=t;$('msg').className='msg'+(err?' err':'')}
+function dropSolution(){reqId++;solving=false;playing=false;sol=null;pos=0;bad=[];$('sol').hidden=true;$('editor').hidden=false;say('')}
+const fem=c=>['branca','vermelha','verde','amarela','laranja','azul'][c];
+const holdText=fr=>`a face ${fem(fr[0])} para cima e a face ${fem(fr[2])} de frente para você`;
+function paint(){
+  const NN=C.NN;
+  state.forEach((c,i)=>{const h=hex(c);stickers[i].style.background=h;tiles[i].style.background=h;
+    stickers[i].classList.toggle('bad',bad.includes(i));
+    stickers[i].setAttribute('aria-label',`Face ${FACES[i/NN|0]}, linha ${(i%NN/N|0)+1}, coluna ${i%N+1}: ${cname(c)}`)});
+  [...$('pal').children].forEach((b,i)=>{b.setAttribute('aria-pressed',i===sel);const n=state.filter(x=>x===i).length;
+    b.lastChild.textContent=i<6?n+'/'+NN:n+' vazios'});
+  $('holdTop').textContent=N%2?`Segure o cubo com o centro ${cname(state[C.at(0,C.mid,C.mid)])} para cima e o ${cname(state[C.at(2,C.mid,C.mid)])} de frente`
+    :'Pinte cada face como você vê o cubo, sem mudar a posição dele na mão';
+  $('solve').disabled=solving;$('solve').textContent=solving?'Calculando…':'Resolver';
+  save();
+  if(sol)paintSol()}
+function describe(m){
+  const d=m/18|0,f=(m/3|0)%6,k=m%3,fc=cname(frame[f]);
+  const what=d===0?`a face ${FACES[f]} (${fc})`:d===1?`só a 2ª camada, logo atrás da face ${FACES[f]} (${fc})`:`as duas camadas da face ${FACES[f]} (${fc}) juntas`;
+  return`Gire ${what} ${k===1?'180° (meia-volta)':'90° no sentido '+(k?'anti-horário':'horário')+', olhando de frente para a face'}.`}
+function paintSol(){
+  const n=sol.length;$('solTitle').textContent=`Solução em ${n} ${n===1?'movimento':'movimentos'}`;
+  $('hold').textContent=`Mantenha ${holdText(frame)} durante toda a solução.`;
+  $('nowM').textContent=pos<n?C.NAMES[sol[pos]]:'✓';
+  $('nowT').textContent=pos<n?`Passo ${pos+1} de ${n}. ${describe(sol[pos])}`:'Cubo resolvido!';
+  [...$('moves').children].forEach((b,i)=>{b.className=i<pos?'done':i===pos?'cur':''});
+  $('prev').disabled=$('first').disabled=pos===0;$('next').disabled=pos===n;
+  $('play').textContent=playing?'Pausar':'Reproduzir'}
+
+const AX=[['Y',-1],['X',1],['Z',1],['Y',1],['X',-1],['Z',-1]];
+function turn(m,dur){ // anima e aplica
+  busy=true;const [ax,sg]=AX[(m/3|0)%6],ang=sg*[90,180,-90][m%3];
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches)dur=0;
+  const layer=cubies.filter(c=>C.layerHas(c.p,m));
+  return new Promise(ok=>{
+    const t0=performance.now();let over=false;
+    const finish=()=>{if(over)return;over=true;layer.forEach(c=>c.el.style.transform=c.base);state=C.applyMove(state,m);busy=false;ok()};
+    const step=t=>{if(over)return;const q=dur?Math.min(1,Math.max(0,(t-t0)/dur)):1;if(q>=1)return finish();const e=q<.5?2*q*q:1-2*(1-q)*(1-q);
+      layer.forEach(c=>c.el.style.transform=`rotate${ax}(${ang*e}deg) ${c.base}`);requestAnimationFrame(step)};
+    requestAnimationFrame(step);setTimeout(finish,dur+150)})}
+const speed=()=>1450-$('speed').value;
+const inv=m=>m-m%3+2-m%3;
+async function next(){if(busy||!sol||pos>=sol.length)return;await turn(sol[pos],speed());pos++;paint()}
+async function prev(){if(busy||!sol||pos<=0)return;playing=false;await turn(inv(sol[pos-1]),speed());pos--;paint()}
+function jump(k){if(busy)return;playing=false;while(pos<k)state=C.applyMove(state,sol[pos++]);while(pos>k)state=C.applyMove(state,inv(sol[--pos]));paint()}
+$('next').onclick=()=>{playing=false;next()};$('prev').onclick=prev;$('first').onclick=()=>jump(0);
+$('play').onclick=async()=>{if(playing){playing=false;paintSol();return}if(busy)return;if(pos===sol.length)jump(0);playing=true;paintSol();
+  while(playing&&sol&&pos<sol.length){await next();if(playing)await new Promise(r=>setTimeout(r,speed()*.35))}
+  playing=false;if(sol)paintSol()};
+
+// solucionador em segundo plano (com alternativa na própria página)
+let worker=null;
+try{worker=new Worker(URL.createObjectURL(new Blob([cubeCore.toString()+puzzle.toString()+
+  ';const K=cubeCore(),P={};onmessage=e=>{const n=e.data.N;P[n]=P[n]||puzzle(n,K);postMessage({id:e.data.id,r:P[n].solve(e.data.st)})}'],{type:'text/javascript'})));
+  worker.onmessage=e=>done(e.data.id,e.data.r);
+  worker.onerror=()=>{worker=null;if(solving){solving=false;solve()}}}catch(e){worker=null}
+function done(id,r){if(id!==reqId)return;solving=false;
+  if(r.err){bad=r.bad||[];say(r.err,true);paint();return}
+  if(!r.moves.length){say('Este cubo já está montado.');paint();return}
+  sol=r.moves;pos=0;$('moves').replaceChildren(...sol.map((m,i)=>{const b=document.createElement('button');b.textContent=C.NAMES[m];b.title='Ir para o passo '+(i+1);b.onclick=()=>jump(i);return b}));
+  $('sol').hidden=false;$('editor').hidden=true;say(`Solução encontrada: ${sol.length} movimentos.`);paint();scrollTo({top:0,behavior:'smooth'})}
+$('edit').onclick=()=>{if(busy)return;jump(0);dropSolution();paint()};
+function solve(){
+  if(busy||solving)return;dropSolution();
+  const fail=(t,b=[])=>{bad=b;say(t,true);paint()};
+  const empty=state.flatMap((c,i)=>c===EMPTY?[i]:[]);
+  if(empty.length)return fail(`Faltam ${empty.length} adesivos para pintar.`,empty);
+  const wrong=COLORS.map((c,i)=>[c[0],state.filter(x=>x===i).length]).filter(x=>x[1]!==C.NN);
+  if(wrong.length)return fail(`Cada cor precisa aparecer ${C.NN} vezes. `+wrong.map(w=>`${w[0]}: ${w[1]}`).join(', ')+'.');
+  const r=C.validate(state);
+  if(r.err)return fail(r.err,r.bad||[]);
+  frame=[0,1,2,3,4,5].map(f=>state[r.map.indexOf(f)]);
+  solving=true;const id=++reqId;say(N>3?'Procurando uma solução… (pode levar alguns segundos)':'Procurando uma solução curta…');paint();
+  if(worker)worker.postMessage({id,N,st:r.map});else setTimeout(()=>done(id,C.solve(r.map)),30)}
+$('solve').onclick=solve;
+function set(st){if(busy)return;dropSolution();state=st;paint()}
+const home=()=>C.SOLVED.map(f=>N%2?state[C.at(f,C.mid,C.mid)]:f);
+$('reset').onclick=()=>set(home());
+$('clear').onclick=()=>set(state.map((c,i)=>fixed(i)?c:EMPTY));
+$('scr').onclick=()=>{let st=home(),last=-1;const n=[0,0,11,25,40,60][N],moves=N>3?36:18;
+  for(let k=0;k<n;k++){let m;do m=Math.random()*moves|0;while((m/3|0)%6===last);last=(m/3|0)%6;st=C.applyMove(st,m<18?m:m+18)}set(st)};
+$('centers').onchange=()=>say($('centers').checked?'Agora você pode pintar o centro.':'');
+async function manual(ms){if(busy)return;dropSolution();paint();for(const m of ms){await turn(m,ms.length>1?160:260);paint()}}
+$('alg').onsubmit=e=>{e.preventDefault();if(busy)return;
+  const t=$('algtxt').value.replace(/[’′`]/g,"'").replace(/\s+/g,'');if(!t)return;
+  const re=/(2?)([URFDLB])(w?)(2'?|')?|(2?)([urfdlb])(2'?|')?/gy,ms=[];let x,ok=true;
+  while(re.lastIndex<t.length&&(x=re.exec(t))){
+    const inner=x[1]||x[5],face=x[2]||x[6].toUpperCase(),wide=x[3]||x[6],amt=(x[4]||x[7]||'').replace("2'",'2');
+    const d=wide?2:inner?1:0;if(d&&N<4){ok=false;break}
+    ms.push(d*18+'URFDLB'.indexOf(face)*3+['','2',"'"].indexOf(amt))}
+  if(!ok||re.lastIndex!==t.length||!x){say(N>3?"Use U, R, F, D, L, B; 2R para a 2ª camada; Rw (ou r) para as duas camadas; com 2 ou ' quando preciso.":"Use apenas U, R, F, D, L, B, com 2 ou ' quando preciso.",true);return}
+  manual(ms)};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key>='1'&&e.key<='7'){sel=e.key-1;paint()}
+  else if(sol&&e.key==='ArrowRight'){e.preventDefault();playing=false;next()}
+  else if(sol&&e.key==='ArrowLeft'){e.preventDefault();prev()}});
+setSize([2,3,4,5].includes(+localStorage.getItem('cubo-tamanho'))?+localStorage.getItem('cubo-tamanho'):3);
+</script>
+</body>
+</html>
